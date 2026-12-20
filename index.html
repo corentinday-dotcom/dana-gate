@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive">
+  <title>Are you 18+?</title>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; background: #f5f7fa; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: #1a1a1a; }
+    .card { background: #fff; border-radius: 20px; padding: 40px 28px; text-align: center; max-width: 380px; width: 90%; box-shadow: 0 8px 30px rgba(0,0,0,.08); }
+    h1 { margin: 0 0 8px; font-size: 28px; }
+    p { color: #666; margin: 0 0 28px; }
+    .btns { display: flex; flex-direction: column; gap: 12px; }
+    button { padding: 16px; border-radius: 999px; border: 0; font-size: 16px; font-weight: 700; cursor: pointer; }
+    .yes { background: #00aff0; color: #fff; }
+    .no { background: #f0f0f0; color: #333; }
+    #gate { display: block; }
+    #content { display: none; }
+    #status { margin-top: 16px; font-size: 14px; color: #888; }
+    #stuck { display: none; margin-top: 20px; padding: 16px; background: #1a1a2e; border-radius: 12px; color: #fff; line-height: 1.55; text-align: left; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="gate">
+      <h1>Are you 18+?</h1>
+      <p>Tap to continue</p>
+      <div class="btns">
+        <button class="yes" onclick="confirmAge()">YES, I'M 18+</button>
+        <button class="no" onclick="deny()">NO, I'M UNDER 18</button>
+      </div>
+    </div>
+    <div id="content">
+      <h1>Continue</h1>
+      <p>Tap to open</p>
+      <button class="yes" id="openBtn" onclick="openNow()">Open</button>
+      <div id="status">Something went wrong. Try again later.</div>
+      <div id="stuck">
+        <strong>Open in Safari / Chrome</strong><br>
+        Tap <b>⋯</b> in the top-right corner and choose<br>
+        <b>Open in external browser</b> or <b>Open in Safari</b>.
+      </div>
+    </div>
+  </div>
+  <script>
+    const SLUG = "dana";
+    const TRACK_URL = "/api/track";
+    let LINK_ID = null;
+
+    function looksLikeBot() {
+      const ua = navigator.userAgent || "";
+      const botPatterns = /bot|crawl|spider|slurp|facebookexternalhit|facebot|twitterbot|linkedinbot|whatsapp|telegram|discord|slack|preview|headless|phantom|selenium|puppeteer/i;
+      if (botPatterns.test(ua)) return true;
+      if (!navigator.languages || navigator.languages.length === 0) return true;
+      if (navigator.webdriver) return true;
+      return false;
+    }
+
+    function track(method, phase) {
+      try {
+        const data = JSON.stringify({
+          host: location.hostname,
+          m: method,
+          p: phase,
+          slug: SLUG,
+          link_id: LINK_ID
+        });
+        if (navigator.sendBeacon) navigator.sendBeacon(TRACK_URL, data);
+        else fetch(TRACK_URL, { method: "POST", body: data, keepalive: true }).catch(() => {});
+      } catch (e) {}
+    }
+
+    function escapeTo(dest) {
+      const ua = navigator.userAgent || "";
+      const isIOS = /iPhone|iPad|iPod/i.test(ua);
+      const isAndroid = /Android/i.test(ua);
+      const isInstagram = /Instagram/i.test(ua);
+      const isFB = /FBAN|FBAV|Facebook/i.test(ua);
+      const isInApp = isInstagram || isFB || /Twitter|Snapchat|TikTok/i.test(ua);
+
+      if (isIOS && isInstagram) {
+        track("ig-ios", "attempt");
+        window.location.replace("instagram://extbrowser/?url=" + encodeURIComponent(dest));
+        setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            track("ig-ios", "stuck");
+            document.getElementById("stuck").style.display = "block";
+          } else track("ig-ios", "escaped");
+        }, 2200);
+        return;
+      }
+
+      if (isAndroid && isInstagram) {
+        track("ig-android", "attempt");
+        const intent = "intent://" + dest.replace(/^https?:\/\//, "") + "#Intent;scheme=https;package=com.android.chrome;end";
+        window.location.replace(intent);
+        setTimeout(() => {
+          if (document.visibilityState === "visible") {
+            track("ig-android", "stuck");
+            window.location.href = dest;
+          } else track("ig-android", "escaped");
+        }, 1800);
+        return;
+      }
+
+      if (isInApp) {
+        track("inapp", "attempt");
+        if (isIOS) window.location.replace("x-safari-https://" + dest.replace(/^https?:\/\//, ""));
+        else window.location.href = dest;
+        return;
+      }
+
+      track("direct", "attempt");
+      window.location.href = dest;
+    }
+
+    async function fetchAndEscape() {
+      if (looksLikeBot()) {
+        document.getElementById("status").textContent = "Something went wrong. Try again later.";
+        return;
+      }
+      document.getElementById("status").textContent = "Opening...";
+      try {
+        const res = await fetch("/api/get-dest", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ slug: SLUG, t: Date.now() })
+        });
+        const data = await res.json();
+        if (data.url) {
+          LINK_ID = data.id || null;
+          escapeTo(data.url);
+        } else {
+          document.getElementById("status").textContent = "Try again";
+        }
+      } catch (e) {
+        document.getElementById("status").textContent = "Try again";
+      }
+    }
+
+    function confirmAge() {
+      if (looksLikeBot()) {
+        document.getElementById("status").textContent = "Something went wrong. Try again later.";
+        return;
+      }
+      document.getElementById("gate").style.display = "none";
+      document.getElementById("content").style.display = "block";
+      track(null, "age_confirmed");
+      setTimeout(fetchAndEscape, 100);
+    }
+
+    function openNow() {
+      fetchAndEscape();
+    }
+
+    function deny() { window.location.href = "https://www.google.com"; }
+  </script>
+</body>
+</html>
